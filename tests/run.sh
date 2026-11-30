@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Serves the app locally, drives it in headless Chromium (scrubbing, range, landscape, offline start),
+# then checks that the frames shown on screen match the sample clip's source frames.
+# Needs: python3 (Pillow, numpy), node with playwright, a Chromium that plays H.264 or VP9.
+# Optional: ./tests/run.sh <url> to test a deployed copy instead of a local server.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="$(mktemp -d)"
+PORT="${PORT:-8765}"
+SERVER=""
+cleanup() { [ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null || true; rm -rf "$WORK"; }
+trap cleanup EXIT
+
+mkdir -p "$WORK/out" "$WORK/frames"
+python3 "$ROOT/tools/gen_sample.py" "$WORK/frames" >/dev/null
+
+URL="${1:-}"
+if [ -z "$URL" ]; then
+  (cd "$ROOT" && exec python3 -m http.server "$PORT" >/dev/null 2>&1) &
+  SERVER=$!
+  sleep 1
+  URL="http://localhost:$PORT/"
+fi
+
+node "$ROOT/tests/scrub.test.js" "$URL" "$WORK/out"
+python3 -I "$ROOT/tests/compare_frames.py" "$WORK/frames" "$WORK/out"
