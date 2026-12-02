@@ -13,187 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<style>
-/* Layout: full-bleed player — the picture runs edge to edge, controls float over it as small glass pieces at the edges */
-:root {
-  color-scheme: dark;
-  --bg: #000000;
-  --fg: #FFFFFF;
-  --fg-dim: rgba(255, 255, 255, 0.6);
-  --glass: rgba(20, 20, 36, 0.44);
-  --glass-press: rgba(255, 255, 255, 0.26);
-  --glass-strong: rgba(22, 22, 40, 0.86);
-  --glass-line: rgba(255, 255, 255, 0.14);
-  --track: rgba(255, 255, 255, 0.26);
-  --accent: #8E91F7;
-  --accent-ink: #0E0F22;
-  --accent-soft: rgba(142, 145, 247, 0.32);
-  --warn: #FF7A6E;
-  --shade: rgba(0, 0, 0, 0.6);
-  --font-ui: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
-  --spring: cubic-bezier(.34, 1.56, .64, 1);
-}
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html, body { height: 100%; }
-body {
-  margin: 0;
-  background: var(--bg); color: var(--fg); font-family: var(--font-ui);
-  overflow: hidden; overscroll-behavior: none;
-  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
-  -webkit-touch-callout: none; -webkit-text-size-adjust: 100%;
-}
-button { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* picture */
-.stage { position: fixed; inset: 0; background: var(--bg); touch-action: none; }
-.stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
-.stage.mirrored video { transform: scaleX(-1); }
-.file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-
-/* overlay layer: only the pieces take touches, the rest falls through to the picture */
-.hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
-.hud > *, .hud .gbtn, .hud .pill, .hud .overview { pointer-events: auto; }
-.hud .shade { pointer-events: none; }
-.hud > * { transition: opacity .25s ease; }
-.hud.is-hidden > * { opacity: 0; pointer-events: none !important; }
-.hud.is-hidden .gbtn, .hud.is-hidden .pill, .hud.is-hidden .overview { pointer-events: none; }
-.player.is-loading .hud-bottom, .player.is-loading .hud-top .top-right { opacity: .4; pointer-events: none; }
-
-.shade {
-  position: fixed; left: 0; right: 0; bottom: 0; height: 150px;
-  background: linear-gradient(to bottom, transparent, var(--shade));
-}
-
-.gbtn {
-  position: relative; display: grid; place-items: center; flex: none;
-  width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--glass-line);
-  background: var(--glass); color: var(--fg); cursor: pointer;
-  -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
-  transition: transform .12s ease, background-color .18s ease, color .18s ease;
-  touch-action: manipulation;
-}
-.gbtn svg { width: 20px; height: 20px; }
-.gbtn:active, .gbtn.pressed { transform: scale(.92); background: var(--glass-press); }
-.gbtn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-
-.hud-top {
-  position: fixed; top: 0; left: 0; right: 0;
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-  pointer-events: none;
-}
-.top-right { display: flex; gap: 8px; }
-.pill {
-  height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--glass-line);
-  background: var(--glass); color: var(--fg); font-size: 12px; font-weight: 700; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 6px;
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); touch-action: manipulation;
-  transition: transform .12s ease;
-}
-.pill:active { transform: scale(.94); }
-.pill svg { width: 12px; height: 12px; }
-
-.hud-bottom {
-  position: fixed; left: 0; right: 0; bottom: 0;
-  display: flex; flex-direction: column; gap: 8px;
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-  pointer-events: none;
-}
-
-
-
-/* seek bar: spans the whole clip, or only IN..OUT once a range is set */
-.overview { position: relative; height: 30px; touch-action: none; cursor: pointer; }
-.ov-track { position: absolute; left: 0; right: 0; top: 13px; height: 4px; border-radius: 2px; background: var(--track); transition: background-color .25s ease; }
-.ov-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--fg); opacity: .85; }
-.overview.has-range .ov-track { background: var(--accent-soft); }
-.overview.has-range .ov-fill { background: var(--accent); opacity: 1; }
-.ov-end { position: absolute; top: 9px; width: 2px; height: 12px; border-radius: 1px; background: var(--accent); opacity: 0; transition: opacity .25s ease; }
-.ov-end-l { left: 0; }
-.ov-end-r { right: 0; }
-.overview.has-range .ov-end { opacity: 1; }
-.ov-head { position: absolute; top: 8px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--fg); box-shadow: 0 1px 4px var(--shade); transition: transform .12s ease; }
-.overview.dragging .ov-head { transform: scale(1.25); }
-
-.transport { display: flex; align-items: center; justify-content: center; gap: 14px; pointer-events: none; }
-.transport .gbtn { pointer-events: auto; }
-.step { width: 48px; height: 48px; touch-action: none; }
-.step svg { width: 22px; height: 22px; }
-.step.holding { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-.play { width: 48px; height: 48px; }
-.play .i-pause, .play.is-playing .i-play { display: none; }
-.play.is-playing .i-pause { display: block; }
-.mark { width: auto; height: 36px; padding: 0 12px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: .04em; gap: 2px; display: inline-flex; }
-.mark svg { width: 13px; height: 13px; }
-.mark-in { margin-right: auto; }
-.mark-out { margin-left: auto; }
-
-/* phone held sideways: frame buttons move under the thumbs at the sides, the bar slims to one row */
-@media (orientation: landscape) and (max-height: 540px) {
-  .shade { height: 90px; }
-  .hud-bottom { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "ov tr"; column-gap: 14px; align-items: center; }
-  .overview { grid-area: ov; }
-  .transport { grid-area: tr; gap: 8px; }
-  .mark-in, .mark-out { margin: 0; }
-  .step { position: fixed; top: calc(50% - 30px); width: 52px; height: 52px; }
-  #btnPrev { left: calc(env(safe-area-inset-left, 0px) + 14px); }
-  #btnNext { right: calc(env(safe-area-inset-right, 0px) + 14px); }
-  .play { width: 40px; height: 40px; }
-}
-
-.empty { position: fixed; inset: 0; display: grid; place-items: center; z-index: 6; pointer-events: none; }
-.empty .pill { pointer-events: auto; height: 44px; padding: 0 20px; font-size: 14px; }
-
-.toast {
-  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 60px); z-index: 20;
-  width: max-content; max-width: calc(100vw - 32px);
-  transform: translate(-50%, -12px); opacity: 0; transition: transform .35s var(--spring), opacity .2s ease;
-  display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 12px;
-  background: var(--glass-strong); color: var(--fg); font-size: 13px; font-weight: 700; pointer-events: none;
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-}
-.toast.show { transform: translate(-50%, 0); opacity: 1; }
-.toast::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
-
-.shake { animation: shake .42s cubic-bezier(.36, .07, .19, .97); }
-@keyframes shake {
-  15%, 85% { translate: -2px 0; } 30%, 70% { translate: 4px 0; }
-  45% { translate: -6px 0; } 60% { translate: 6px 0; }
-}
-
-.backdrop { position: fixed; inset: 0; z-index: 30; background: var(--shade); opacity: 0; transition: opacity .25s ease; }
-.backdrop.show { opacity: 1; }
-.sheet {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; margin: 0 auto; max-width: 480px;
-  background: var(--glass-strong); border-radius: 20px 20px 0 0; border: 1px solid var(--glass-line); border-bottom: 0;
-  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
-  padding-block: 10px calc(env(safe-area-inset-bottom, 0px) + 16px);
-  padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px));
-  transform: translateY(105%); transition: transform .4s var(--spring); max-height: 86vh; overflow-y: auto;
-}
-.sheet.open { transform: translateY(0); }
-.sheet-handle { width: 36px; height: 4px; border-radius: 2px; background: var(--track); margin: 0 auto 14px; }
-.field { display: grid; gap: 8px; margin-bottom: 16px; }
-.field-label { font-size: 12.5px; font-weight: 700; color: var(--fg-dim); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips button {
-  border: 1px solid var(--glass-line); background: transparent; border-radius: 999px; padding: 7px 13px;
-  font-weight: 700; font-size: 13px; cursor: pointer; touch-action: manipulation; transition: transform .1s ease, background-color .2s;
-}
-.chips button:active { transform: scale(.94); }
-.chips button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
-}
-</style>
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 
@@ -207,9 +27,14 @@ button { font: inherit; color: inherit; }
     <div class="shade"></div>
 
     <div class="hud-top">
-      <label class="gbtn" for="file" tabindex="0" aria-label="動画を選ぶ">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      </label>
+      <div class="top-left">
+        <button type="button" class="gbtn" id="openLibrary" aria-label="ライブラリ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>
+        </button>
+        <label class="gbtn" for="file" tabindex="0" aria-label="動画を追加">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </label>
+      </div>
       <button type="button" class="pill" id="rangeClear" hidden aria-label="区間を解除">
         区間
         <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
@@ -255,7 +80,32 @@ button { font: inherit; color: inherit; }
   </div>
 </main>
 
-<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span></div>
+<section class="library" id="library" hidden aria-hidden="true" aria-label="ライブラリ">
+  <header class="lib-head">
+    <h2 class="lib-title">ライブラリ</h2>
+    <label class="pill pill-accent" for="file">
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 2v8M2 6h8"/></svg>追加
+    </label>
+    <button type="button" class="gbtn" id="libClose" aria-label="ライブラリを閉じる">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>
+    </button>
+  </header>
+  <div class="chips lib-filters" id="libFilters" role="toolbar" aria-label="絞り込み"></div>
+  <div class="lib-scroll">
+    <div class="lib-grid" id="libGrid"></div>
+    <div class="lib-empty" id="libEmpty" hidden>
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="11" width="34" height="26" rx="5"/><path d="M21 19.5v9l7.5-4.5z" fill="currentColor"/></svg>
+      <p class="lib-empty-text" id="libEmptyText">まだ動画がありません</p>
+      <p class="lib-empty-hint" id="libEmptyHint">「＋ 追加」で取り込んだ動画は<br>ここに保存されます</p>
+    </div>
+    <p class="lib-foot" id="libFoot"></p>
+  </div>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite" data-kind="info">
+  <span class="toast-icon" aria-hidden="true"><svg class="t-check" viewBox="0 0 16 16"><path d="M4 8.4l2.7 2.7L12 5.4"/></svg></span>
+  <span id="toastText"></span>
+</div>
 
 <div class="backdrop" id="backdrop" hidden></div>
 <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="設定" aria-hidden="true">
@@ -289,437 +139,30 @@ button { font: inherit; color: inherit; }
   </div>
 </section>
 
-<script>
-(() => {
-  'use strict';
+<section class="sheet clip-sheet" id="clipSheet" role="dialog" aria-modal="true" aria-label="動画の編集" aria-hidden="true">
+  <div class="sheet-handle"></div>
+  <div class="clip-head">
+    <img class="clip-thumb" id="clipThumb" alt="" draggable="false">
+    <div class="clip-date" id="clipDate"></div>
+    <button type="button" class="like" id="clipLike" aria-pressed="false" aria-label="お気に入り">
+      <svg viewBox="0 0 24 24"><path d="M12 20.3s-7.4-4.5-9.2-9.1C1.5 7.9 3.5 4.6 6.9 4.6c2 0 3.6 1.1 5.1 3 1.5-1.9 3.1-3 5.1-3 3.4 0 5.4 3.3 4.1 6.6-1.8 4.6-9.2 9.1-9.2 9.1z"/></svg>
+    </button>
+  </div>
+  <div class="float">
+    <input id="clipName" type="text" placeholder=" " maxlength="40" autocomplete="off" autocapitalize="off" enterkeyhint="done">
+    <label for="clipName">トリック名</label>
+  </div>
+  <div class="chips suggest" id="clipSuggest" aria-label="候補"></div>
+  <div class="swipe" id="swipeDelete">
+    <div class="swipe-fill"></div>
+    <span class="swipe-text">スワイプで削除</span>
+    <button type="button" class="swipe-knob" aria-label="右へスライドして削除">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 4h4M7 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7M10.5 11v6M13.5 11v6"/></svg>
+    </button>
+  </div>
+  <button type="button" class="done-btn" id="clipDone">完了</button>
+</section>
 
-  const SETTINGS_KEY = 'gratri-scrub-settings-v2';
-  const FPS_CANDIDATES = [24, 25, 30, 48, 50, 60, 90, 100, 120, 240];
-
-  const $ = (id) => document.getElementById(id);
-  const player = $('player'), stage = $('stage'), video = $('video'), hud = $('hud');
-  const overview = $('overview'), ovFill = $('ovFill'), ovHead = $('ovHead'), rangeClear = $('rangeClear');
-  const btnPrev = $('btnPrev'), btnNext = $('btnNext'), btnPlay = $('btnPlay'), btnIn = $('btnIn'), btnOut = $('btnOut');
-  const mirrorBtn = $('mirror'), fsBtn = $('fullscreen'), fileInput = $('file'), emptyEl = $('empty');
-  const toastEl = $('toast'), toastText = $('toastText'), sheet = $('sheet'), backdrop = $('backdrop');
-
-  const hasRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
-
-  // ---------- settings ----------
-  const DEFAULTS = { holdRate: 10, playRate: 0.5, ppf: 8 };
-  let settings = { ...DEFAULTS };
-  try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
-    if (saved && typeof saved === 'object') settings = { ...DEFAULTS, ...saved };
-  } catch (e) { /* storage unavailable */ }
-  const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ } };
-
-  // ---------- state ----------
-  const S = {
-    token: 0, ready: false, src: null,
-    duration: 0, w: 0, h: 0, fps: 30, total: 1,
-    cur: 0, target: 0, inF: 0, outF: 0, rangeSet: false, playing: false,
-  };
-
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const once = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
-  const frameTime = (i) => Math.max(0, Math.min((i + 0.5) / S.fps, S.duration - 0.0005));
-  const timeToFrame = (t) => clamp(Math.floor(t * S.fps + 1e-4), 0, S.total - 1);
-
-  function snapFps(raw) {
-    let best = null, err = Infinity;
-    for (const c of FPS_CANDIDATES) { const e = Math.abs(raw - c) / c; if (e < err) { err = e; best = c; } }
-    return err < 0.05 ? best : Math.round(raw);
-  }
-
-  // seek a video element and resolve once the new frame is actually on screen
-  function seekAndWait(v, t) {
-    return new Promise((resolve) => {
-      let seeked = false, presented = !hasRVFC, done = false, rid = null, fb = null, guard = null;
-      const finish = () => {
-        if (done) return; done = true;
-        clearTimeout(guard); clearTimeout(fb);
-        if (rid !== null && v.cancelVideoFrameCallback) { try { v.cancelVideoFrameCallback(rid); } catch (e) { /* ignore */ } }
-        resolve();
-      };
-      const check = () => { if (seeked && presented) finish(); };
-      if (Math.abs(v.currentTime - t) < 1e-7 && !v.seeking) { requestAnimationFrame(finish); return; }
-      if (hasRVFC) rid = v.requestVideoFrameCallback(() => { rid = null; presented = true; check(); });
-      v.addEventListener('seeked', () => {
-        seeked = true;
-        if (!presented) fb = setTimeout(() => { presented = true; check(); }, 70);
-        check();
-      }, { once: true });
-      guard = setTimeout(finish, 3000);
-      v.currentTime = t;
-    });
-  }
-
-  // ---------- rendering ----------
-
-  function renderPosition(i) {
-    const p = clamp((i - S.inF + 0.5) / (S.outF - S.inF + 1), 0, 1) * 100;
-    ovHead.style.left = p + '%';
-    ovFill.style.width = p + '%';
-  }
-  function renderRange() {
-    overview.classList.toggle('has-range', S.rangeSet);
-    rangeClear.hidden = !S.rangeSet;
-    renderPosition(S.target);
-  }
-
-  // ---------- seeking: always show the newest requested frame, never queue stale ones ----------
-  const nat = { seeking: false, pending: null };
-  function natRequest(i) { nat.pending = i; if (!nat.seeking) natPump(); }
-  async function natPump() {
-    nat.seeking = true;
-    while (nat.pending !== null) {
-      const i = nat.pending; nat.pending = null;
-      const tok = S.token;
-      await seekAndWait(video, frameTime(i));
-      if (tok !== S.token) { nat.pending = null; break; }
-      S.cur = i;
-    }
-    nat.seeking = false;
-  }
-  const busy = () => nat.seeking || nat.pending !== null;
-
-  function requestFrame(i) {
-    if (!S.ready) return;
-    i = clamp(Math.round(i), S.inF, S.outF);
-    if (S.playing) pause(true);
-    S.target = i;
-    renderPosition(i);
-    natRequest(i);
-  }
-  const stepBy = (d) => requestFrame(S.target + d);
-
-  // ---------- playback (loops IN..OUT) ----------
-  let playRaf = 0;
-  function play() {
-    if (!S.ready || S.playing) return;
-    S.playing = true;
-    btnPlay.classList.add('is-playing'); btnPlay.setAttribute('aria-label', '一時停止');
-    nat.pending = null;
-    video.playbackRate = settings.playRate;
-    video.currentTime = frameTime(S.cur >= S.outF ? S.inF : S.cur);
-    const p = video.play(); if (p) p.catch(() => pause());
-    const loop = () => {
-      if (!S.playing) return;
-      const endT = Math.min((S.outF + 1) / S.fps, S.duration - 0.002);
-      if (video.currentTime >= endT || video.ended) {
-        video.currentTime = frameTime(S.inF);
-        if (video.paused) video.play().catch(() => {});
-      }
-      const i = clamp(timeToFrame(video.currentTime), S.inF, S.outF);
-      if (i !== S.cur) { S.cur = S.target = i; renderPosition(i); }
-      playRaf = requestAnimationFrame(loop);
-    };
-    playRaf = requestAnimationFrame(loop);
-  }
-  function pause(fromRequest) {
-    if (!S.playing) return;
-    S.playing = false;
-    cancelAnimationFrame(playRaf);
-    btnPlay.classList.remove('is-playing'); btnPlay.setAttribute('aria-label', '再生');
-    video.pause();
-    const i = clamp(timeToFrame(video.currentTime), S.inF, S.outF);
-    S.target = i;
-    if (!fromRequest) { renderPosition(i); natRequest(i); }
-  }
-  const togglePlay = () => (S.playing ? pause() : play());
-
-  // ---------- loading ----------
-  function setReady(r) { S.ready = r; player.classList.toggle('is-loading', !r); }
-
-  // play muted at 1/4 speed for a moment and read the spacing between real frames
-  function detectFps(v) {
-    if (!hasRVFC) return Promise.resolve(null);
-    return new Promise((resolve) => {
-      const times = [];
-      let done = false, id = null;
-      const finish = () => {
-        if (done) return; done = true;
-        if (id !== null && v.cancelVideoFrameCallback) { try { v.cancelVideoFrameCallback(id); } catch (e) { /* ignore */ } }
-        v.pause(); v.playbackRate = 1;
-        const d = [];
-        for (let k = 1; k < times.length; k++) { const x = times[k] - times[k - 1]; if (x > 0.0004) d.push(x); }
-        if (d.length < 3) { resolve(null); return; }
-        d.sort((a, b) => a - b);
-        resolve(snapFps(1 / d[Math.floor(d.length / 2)]));
-      };
-      const cb = (now, md) => {
-        id = null;
-        times.push(md.mediaTime);
-        if (times.length >= 14) finish(); else id = v.requestVideoFrameCallback(cb);
-      };
-      id = v.requestVideoFrameCallback(cb);
-      v.playbackRate = 0.25;
-      const p = v.play(); if (p) p.catch(() => finish());
-      setTimeout(finish, 1900);
-    });
-  }
-
-  async function loadSource(url) {
-    const tok = ++S.token;
-    pause(true);
-    setReady(false);
-    emptyEl.hidden = true;
-    S.src = url; S.rangeSet = false; nat.pending = null;
-    video.src = url; video.load();
-    const ok = await Promise.race([
-      once(video, 'loadedmetadata').then(() => true),
-      once(video, 'error').then(() => false),
-    ]);
-    if (tok !== S.token) return false;
-    if (!ok || !isFinite(video.duration) || !video.duration) {
-      toast('この動画は読み込めませんでした');
-      emptyEl.hidden = false;
-      return false;
-    }
-    S.duration = video.duration; S.w = video.videoWidth; S.h = video.videoHeight;
-    const fps = await detectFps(video);
-    if (tok !== S.token) return false;
-    S.fps = fps || 30;
-    S.total = Math.max(1, Math.round(S.duration * S.fps));
-    S.inF = 0; S.outF = S.total - 1; S.target = 0;
-    await seekAndWait(video, frameTime(0));
-    if (tok !== S.token) return false;
-    S.cur = 0;
-    setReady(true);
-    renderRange();
-    return true;
-  }
-
-  async function loadSample() {
-    const file = video.canPlayType('video/mp4; codecs="avc1.64001F"') ? 'media/sample.mp4' : 'media/sample.webm';
-    try {
-      const res = await fetch(file);
-      if (!res.ok) throw new Error('status ' + res.status);
-      await loadSource(URL.createObjectURL(await res.blob()));
-    } catch (e) {
-      emptyEl.hidden = false;
-    }
-  }
-
-  fileInput.addEventListener('change', async () => {
-    const f = fileInput.files && fileInput.files[0];
-    if (!f) return;
-    const prev = S.src;
-    const url = URL.createObjectURL(f);
-    fileInput.value = '';
-    if (await loadSource(url) && prev && prev !== url) URL.revokeObjectURL(prev);
-  });
-
-  // ---------- IN / OUT ----------
-  function afterRangeChange() {
-    S.rangeSet = !(S.inF === 0 && S.outF === S.total - 1);
-    renderRange();
-    requestFrame(clamp(S.target, S.inF, S.outF));
-  }
-  btnIn.addEventListener('click', () => {
-    if (!S.ready) return;
-    pause();
-    if (S.target >= S.outF) { shake(btnIn); toast('IN は OUT より前のコマにしてください'); return; }
-    S.inF = S.target; afterRangeChange();
-  });
-  btnOut.addEventListener('click', () => {
-    if (!S.ready) return;
-    pause();
-    if (S.target <= S.inF) { shake(btnOut); toast('OUT は IN より後ろのコマにしてください'); return; }
-    S.outF = S.target; afterRangeChange();
-  });
-  rangeClear.addEventListener('click', () => { S.inF = 0; S.outF = S.total - 1; afterRangeChange(); });
-
-  // ---------- gestures ----------
-  function toggleHud() { hud.classList.toggle('is-hidden'); }
-
-  // drag = scrub; on the picture a short tap shows/hides the controls
-  function bindJog(el, direction, tapToggles) {
-    let active = false, sx = 0, sf = 0, pid = null, moved = false, t0 = 0;
-    el.addEventListener('pointerdown', (e) => {
-      if (e.button > 0) return;
-      active = true; moved = false; pid = e.pointerId; sx = e.clientX; sf = S.target; t0 = performance.now();
-      try { el.setPointerCapture(pid); } catch (err) { /* ignore */ }
-      el.classList.add('dragging');
-      wake();
-    });
-    el.addEventListener('pointermove', (e) => {
-      if (!active || e.pointerId !== pid) return;
-      const dx = e.clientX - sx;
-      if (Math.abs(dx) > 6) moved = true;
-      if (!moved || !S.ready) return;
-      const f = sf + Math.round(direction * dx / settings.ppf);
-      if (f !== S.target) requestFrame(f);
-    });
-    const end = () => {
-      if (!active) return;
-      active = false; el.classList.remove('dragging');
-      if (tapToggles && !moved && performance.now() - t0 < 350) toggleHud();
-    };
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', () => { moved = true; end(); });
-    el.addEventListener('lostpointercapture', end);
-  }
-  bindJog(stage, 1, true);   // on the picture: drag right = forward
-
-  let wheelAcc = 0;
-  const onWheel = (e) => {
-    e.preventDefault();
-    wheelAcc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    const steps = Math.trunc(wheelAcc / 24);
-    if (steps) { wheelAcc -= steps * 24; stepBy(steps); }
-  };
-  stage.addEventListener('wheel', onWheel, { passive: false });
-  overview.addEventListener('wheel', onWheel, { passive: false });
-
-  (function bindOverview() {
-    let active = false, pid = null;
-    const seekTo = (e) => {
-      const r = overview.getBoundingClientRect();
-      const span = S.outF - S.inF + 1;
-      requestFrame(S.inF + Math.floor(clamp((e.clientX - r.left) / r.width, 0, 1) * span));
-    };
-    overview.addEventListener('pointerdown', (e) => {
-      if (!S.ready) return;
-      active = true; pid = e.pointerId;
-      try { overview.setPointerCapture(pid); } catch (err) { /* ignore */ }
-      overview.classList.add('dragging');
-      wake();
-      seekTo(e);
-    });
-    overview.addEventListener('pointermove', (e) => { if (active && e.pointerId === pid) seekTo(e); });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => overview.addEventListener(ev, () => { active = false; overview.classList.remove('dragging'); }));
-  })();
-
-  // tap = one frame, hold = continuous stepping that never skips a frame
-  function bindStep(btn, dir) {
-    let holding = false, timer = null, raf = 0, last = 0;
-    const tick = (now) => {
-      if (!holding) return;
-      const interval = 1000 / settings.holdRate;
-      if (now - last >= interval && !busy()) {
-        const before = S.target;
-        stepBy(dir);
-        if (S.target === before) { stop(); shake(btn); return; }
-        last = Math.max(last + interval, now - interval);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    const stop = () => {
-      clearTimeout(timer); holding = false; cancelAnimationFrame(raf);
-      btn.classList.remove('pressed', 'holding');
-    };
-    btn.addEventListener('pointerdown', (e) => {
-      if (!S.ready || e.button > 0) return;
-      e.preventDefault();
-      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      wake();
-      btn.classList.add('pressed');
-      stepBy(dir);
-      timer = setTimeout(() => {
-        holding = true; btn.classList.add('holding');
-        last = performance.now();
-        raf = requestAnimationFrame(tick);
-      }, 320);
-    });
-    btn.addEventListener('pointerup', stop);
-    btn.addEventListener('pointercancel', stop);
-    btn.addEventListener('lostpointercapture', stop);
-    btn.addEventListener('contextmenu', (e) => e.preventDefault());
-    btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stepBy(dir); } });
-  }
-  bindStep(btnPrev, -1);
-  bindStep(btnNext, 1);
-  btnPlay.addEventListener('click', togglePlay);
-
-  mirrorBtn.addEventListener('click', () => {
-    const on = mirrorBtn.getAttribute('aria-pressed') !== 'true';
-    mirrorBtn.setAttribute('aria-pressed', String(on));
-    stage.classList.toggle('mirrored', on);
-  });
-
-  if (document.fullscreenEnabled) {
-    fsBtn.hidden = false;
-    fsBtn.addEventListener('click', () => {
-      const req = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-      if (req && req.catch) req.catch(() => {});
-    });
-  }
-
-  document.addEventListener('keydown', (e) => {
-    if (e.target && e.target.closest && e.target.closest('input, .sheet')) return;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      e.preventDefault();
-      if (!e.repeat || !busy()) stepBy(e.key === 'ArrowRight' ? 1 : -1);
-    } else if (e.key === ' ' && !(e.target && e.target.closest && e.target.closest('button'))) {
-      e.preventDefault(); togglePlay();
-    } else if (e.key === 'i' || e.key === 'I') btnIn.click();
-    else if (e.key === 'o' || e.key === 'O') btnOut.click();
-    else if (e.key === 'h' || e.key === 'H') toggleHud();
-  });
-  document.addEventListener('touchstart', () => {}, { passive: true });
-
-  // keep the screen awake while studying a clip (ignored where not allowed)
-  let wakeLock = null;
-  function wake() {
-    if (wakeLock || !navigator.wakeLock) return;
-    navigator.wakeLock.request('screen').then((l) => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; }); }).catch(() => {});
-  }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-
-  window.addEventListener('resize', () => {
-    if (S.ready) renderPosition(S.target);
-  });
-
-  // ---------- toast / shake ----------
-  let toastTimer = 0;
-  function toast(msg) {
-    toastText.textContent = msg;
-    toastEl.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
-  }
-  function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
-
-  // ---------- settings sheet ----------
-  function openSheet() {
-    backdrop.hidden = false; sheet.setAttribute('aria-hidden', 'false');
-    requestAnimationFrame(() => { backdrop.classList.add('show'); sheet.classList.add('open'); });
-  }
-  function closeSheet() {
-    backdrop.classList.remove('show'); sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true');
-    setTimeout(() => { if (!sheet.classList.contains('open')) backdrop.hidden = true; }, 300);
-  }
-  $('openSettings').addEventListener('click', openSheet);
-  backdrop.addEventListener('click', closeSheet);
-  function renderChips() {
-    document.querySelectorAll('.chips').forEach((g) => {
-      g.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(String(settings[g.dataset.key]) === b.dataset.value)));
-    });
-  }
-  document.querySelectorAll('.chips').forEach((g) => {
-    g.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      settings[g.dataset.key] = Number(b.dataset.value);
-      saveSettings();
-      renderChips();
-      if (g.dataset.key === 'playRate' && S.playing) video.playbackRate = settings.playRate;
-    });
-  });
-
-  // read-only hook for automated checks
-  window.gratriDebug = { get frame() { return S.cur; }, get target() { return S.target; }, get total() { return S.total; }, get fps() { return S.fps; }, get range() { return [S.inF, S.outF]; } };
-
-  renderChips();
-  loadSample();
-
-  // installable app: keep the player and the sample available offline
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
-  }
-})();
-</script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>

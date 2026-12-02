@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Serves the app locally, drives it in headless Chromium (scrubbing, range, landscape, offline start),
-# then checks that the frames shown on screen match the sample clip's source frames.
+# Serves the app locally, drives it in headless Chromium (scrubbing, range, landscape, offline start,
+# then the library: import, naming, favourites, resume, delete), and checks that the frames shown
+# on screen match the sample clip's source frames.
 # Needs: python3 (Pillow, numpy), node with playwright, a Chromium that plays H.264 or VP9.
 # Optional: ./tests/run.sh <url> to test a deployed copy instead of a local server.
+# Optional: SHOTS=<dir> saves screenshots of the library screens there.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
@@ -23,4 +25,5 @@ if [ -z "$URL" ]; then
 fi
 
 node "$ROOT/tests/scrub.test.js" "$URL" "$WORK/out"
+node "$ROOT/tests/library.test.js" "$URL" "$WORK/out" "$ROOT/media/sample.mp4" ${SHOTS:-}
 python3 -I "$ROOT/tests/compare_frames.py" "$WORK/frames" "$WORK/out"
