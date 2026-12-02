@@ -1,136 +1,143 @@
-// Library screen: saved clips as a thumbnail grid, filters (favourites, trick names),
-// and a bottom sheet per clip to name it, favourite it or delete it.
+// Library screen with three tabs:
+//   コレクション – tricks to learn (see tricks.js)   できる技 – tricks already landed   動画 – every saved video
+// plus the bottom sheet for one video (trick name, お手本/自分, favourite, delete).
 import * as db from './db.js';
-import { toast, heartBurst, swipeConfirm, openSheet, closeSheet, fmtDate, fmtBytes } from './ui.js';
+import { createTricks, BASIC_NAMES } from './tricks.js';
+import {
+  toast, heartBurst, swipeConfirm, openSheet, closeSheet, sheetIsOpen, segmented,
+  el, icon, thumbEl, fmtDate, fmtBytes, HEART,
+} from './ui.js';
 
 const $ = (id) => document.getElementById(id);
-const BASIC_NAMES = ['オーリー', 'ノーリー', '180', '360', 'プレス', 'バター'];
+const TAB_KEY = 'gratri-lib-tab';
 const LONG_PRESS_MS = 480;
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const HEART = 'M12 20.3s-7.4-4.5-9.2-9.1C1.5 7.9 3.5 4.6 6.9 4.6c2 0 3.6 1.1 5.1 3 1.5-1.9 3.1-3 5.1-3 3.4 0 5.4 3.3 4.1 6.6-1.8 4.6-9.2 9.1-9.2 9.1z';
-
-function icon(path, cls, filled) {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  if (cls) svg.setAttribute('class', cls);
-  const p = document.createElementNS(SVG_NS, 'path');
-  p.setAttribute('d', path);
-  if (filled) p.setAttribute('fill', 'currentColor');
-  svg.appendChild(p);
-  return svg;
-}
-const el = (tag, cls, text) => {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined) n.textContent = text;
-  return n;
+const FILTERS = [['all', 'すべて'], ['ref', 'お手本'], ['own', '自分'], ['fav', 'お気に入り']];
+const EMPTY = {
+  want: ['練習したい技はまだありません', '動画に「トリック名」を付けるか、＋ で技を追加すると\nここに並びます'],
+  landed: ['できる技はまだありません', 'コレクションの〇にチェックを付けるか、\n＋ で技の名前を追加できます'],
+  videos: ['まだ動画がありません', '＋ で取り込んだ動画は、ここに保存されます'],
 };
 
-export function createLibrary({ onOpen, onDeleted, currentId }) {
-  const panel = $('library'), grid = $('libGrid'), filtersEl = $('libFilters');
+export function createLibrary({ onOpen, onDeleted, currentId, onImportFor }) {
+  const panel = $('library'), list = $('libList'), filtersEl = $('libFilters');
   const emptyEl = $('libEmpty'), emptyText = $('libEmptyText'), emptyHint = $('libEmptyHint'), foot = $('libFoot');
+  const addVideo = $('libAddVideo'), addTrick = $('libAddTrick');
   const sheet = $('clipSheet'), sheetThumb = $('clipThumb'), sheetDate = $('clipDate');
   const likeBtn = $('clipLike'), nameInput = $('clipName'), suggestEl = $('clipSuggest');
 
-  let clips = [], loaded = false, usable = true, filter = 'all', editing = null, nameTimer = 0;
+  let clips = [], tricks = [], loaded = false, usable = true, filter = 'all', editing = null;
+  let tab = 'want';
+  try { tab = localStorage.getItem(TAB_KEY) || 'want'; } catch (e) { /* ignore */ }
+  if (!EMPTY[tab]) tab = 'want';
+
+  const tricksView = createTricks({
+    data: () => ({ clips, tricks }),
+    onOpenClip: (id) => onOpen(id),
+    onImportFor,
+    onChanged: () => refresh(),
+  });
+  tricksView.bindList(list);
+
+  const tabs = segmented($('libTabs'), (v) => {
+    tab = v;
+    try { localStorage.setItem(TAB_KEY, v); } catch (e) { /* ignore */ }
+    animateEnter();
+    render();
+  });
+  const kindSeg = segmented($('clipKind'), (kind) => {
+    if (!editing) return;
+    editing.kind = kind;
+    db.updateClip(editing.id, { kind }).catch(() => toast('保存できませんでした', 'warn'));
+  });
 
   // ---------- data ----------
   async function refresh() {
-    try { clips = await db.listClips(); usable = true; } catch (e) { clips = []; usable = false; }
+    try {
+      [clips, tricks] = await Promise.all([db.listClips(), db.listTricks()]);
+      usable = true;
+    } catch (e) { clips = []; tricks = []; usable = false; }
     loaded = true;
     render();
-    return clips;
   }
-  function names() {
-    const count = new Map();
-    for (const c of clips) if (c.name) count.set(c.name, (count.get(c.name) || 0) + 1);
-    return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja')).map((e) => e[0]);
-  }
-  function visible() {
-    if (filter === 'fav') return clips.filter((c) => c.fav);
-    if (filter.startsWith('name:')) { const n = filter.slice(5); return clips.filter((c) => c.name === n); }
-    return clips;
-  }
-  const save = (id, patch) => db.updateClip(id, patch).catch(() => toast('保存できませんでした', 'warn'));
 
   // ---------- rendering ----------
+  function animateEnter() {
+    list.classList.remove('enter');
+    void list.offsetWidth;
+    list.classList.add('enter');
+    clearTimeout(animateEnter.t);
+    animateEnter.t = setTimeout(() => list.classList.remove('enter'), 900);
+  }
+
   function render() {
     if (!loaded) return;
-    renderFilters();
-    renderGrid();
-    const bytes = clips.reduce((s, c) => s + (c.size || 0), 0);
-    foot.textContent = clips.length ? `${clips.length} 本・${fmtBytes(bytes)}` : '';
+    addVideo.hidden = tab !== 'videos';
+    addTrick.hidden = tab === 'videos';
+    filtersEl.hidden = tab !== 'videos' || clips.length === 0;
+    const items = tab === 'videos' ? videoRows() : tricksView.rows(tab);
+    list.replaceChildren(...items);
+    emptyEl.hidden = items.length > 0;
+    if (!items.length) {
+      const [text, hint] = !usable ? ['この環境では保存できません', ''] : (tab === 'videos' && clips.length ? ['該当する動画がありません', ''] : EMPTY[tab]);
+      emptyText.textContent = text;
+      emptyHint.textContent = hint;
+      emptyHint.hidden = !hint;
+    }
+    if (tab === 'videos') {
+      const bytes = clips.reduce((s, c) => s + (c.size || 0), 0);
+      foot.textContent = clips.length ? `${clips.length} 本・${fmtBytes(bytes)}` : '';
+    } else {
+      const n = tricks.filter((t) => t.status === tab).length;
+      foot.textContent = n ? `${n} 個` : '';
+    }
   }
 
   function renderFilters() {
-    const list = names();
-    if (filter.startsWith('name:') && !list.includes(filter.slice(5))) filter = 'all';
-    const buttons = [['all', 'すべて'], ['fav', 'お気に入り'], ...list.map((n) => [`name:${n}`, n])].map(([key, label]) => {
-      const b = el('button', key === 'fav' ? 'chip-fav' : '', label);
+    filtersEl.replaceChildren(...FILTERS.map(([key, label]) => {
+      const b = el('button', '', label);
       b.type = 'button';
       b.dataset.filter = key;
       b.setAttribute('aria-pressed', String(filter === key));
       if (key === 'fav') b.prepend(icon(HEART, 'chip-heart', true));
       return b;
+    }));
+  }
+
+  function videoRows() {
+    renderFilters();
+    const shown = clips.filter((c) => (filter === 'fav' ? c.fav : filter === 'all' ? true : db.clipKind(c) === filter));
+    return shown.map((c, i) => {
+      const node = el('li', 'row vrow');
+      node.dataset.id = c.id;
+      node.style.setProperty('--i', String(Math.min(i, 12)));
+      const body = el('div', 'row-body');
+      const sub = el('div', 'row-sub');
+      if (c.id === currentId()) sub.appendChild(el('span', 'tag tag-now', '再生中'));
+      const kind = db.clipKind(c);
+      sub.appendChild(el('span', kind === 'ref' ? 'tag tag-ref' : 'tag', kind === 'ref' ? 'お手本' : '自分'));
+      sub.appendChild(el('span', '', fmtDate(c.createdAt)));
+      if (c.fav) sub.appendChild(icon(HEART, 'sub-heart', true));
+      body.append(el('div', c.name ? 'row-name' : 'row-name unnamed', c.name || '名前なし'), sub);
+      const open = el('button', 'row-open');
+      open.type = 'button';
+      open.setAttribute('aria-label', `${c.name || '名前なし'}を再生`);
+      const more = el('button', 'row-more');
+      more.type = 'button';
+      more.setAttribute('aria-label', '名前・お気に入り・削除');
+      more.appendChild(icon('M6 12h.01M12 12h.01M18 12h.01', 'dots'));
+      node.append(thumbEl(c, 'row-thumb'), body, open, more);
+      return node;
     });
-    filtersEl.replaceChildren(...buttons);
-    filtersEl.hidden = clips.length === 0;
-  }
-
-  function card(c, i) {
-    const node = el('div', 'card');
-    node.dataset.id = c.id;
-    node.tabIndex = 0;
-    node.setAttribute('role', 'button');
-    node.setAttribute('aria-label', `${c.name || '名前なし'}、${fmtDate(c.createdAt)}`);
-    node.style.setProperty('--i', String(Math.min(i, 12)));
-
-    const thumb = el('div', 'card-thumb skeleton');
-    if (c.thumb) {
-      // the whole frame (portrait or landscape) over a blurred copy that fills the square
-      const [fill, img] = ['thumb-fill', 'thumb-main'].map((cls) => {
-        const im = new Image();
-        im.alt = ''; im.decoding = 'async'; im.draggable = false; im.className = cls;
-        if (c.mirrored) im.classList.add('mirrored');
-        im.src = c.thumb;
-        return im;
-      });
-      img.onload = () => thumb.classList.remove('skeleton');
-      thumb.append(fill, img);
-    }
-    if (c.id === currentId()) thumb.appendChild(el('span', 'badge', '再生中'));
-    if (c.fav) thumb.appendChild(icon(HEART, 'card-fav', true));
-
-    const meta = el('div', 'card-meta');
-    meta.append(el('div', c.name ? 'card-name' : 'card-name unnamed', c.name || '名前なし'), el('div', 'card-date', fmtDate(c.createdAt)));
-
-    const more = el('button', 'card-more');
-    more.type = 'button';
-    more.setAttribute('aria-label', '名前・お気に入り・削除');
-    more.appendChild(icon('M6 12h.01M12 12h.01M18 12h.01', 'dots'));
-
-    node.append(thumb, meta, more);
-    return node;
-  }
-
-  function renderGrid() {
-    const list = visible();
-    grid.replaceChildren(...list.map(card));
-    emptyEl.hidden = list.length > 0;
-    emptyText.textContent = !usable ? 'この環境では動画を保存できません'
-      : clips.length ? '該当する動画がありません' : 'まだ動画がありません';
-    emptyHint.hidden = !usable || clips.length > 0;
   }
 
   function renderSkeleton() {
-    const ghosts = Array.from({ length: 4 }, () => {
-      const g = el('div', 'card ghost');
-      g.append(el('div', 'card-thumb skeleton'), el('div', 'card-meta'));
-      g.lastChild.append(el('div', 'ghost-line skeleton'), el('div', 'ghost-line short skeleton'));
+    list.replaceChildren(...Array.from({ length: 4 }, () => {
+      const g = el('li', 'row ghost');
+      const body = el('div', 'row-body');
+      body.append(el('div', 'ghost-line skeleton'), el('div', 'ghost-line short skeleton'));
+      g.append(el('div', 'thumb row-thumb skeleton'), body);
       return g;
-    });
-    grid.replaceChildren(...ghosts);
+    }));
     emptyEl.hidden = true;
   }
 
@@ -140,52 +147,50 @@ export function createLibrary({ onOpen, onDeleted, currentId }) {
     panel.setAttribute('aria-hidden', 'false');
     void panel.offsetWidth;
     panel.classList.add('open');
-    grid.classList.add('enter');
-    setTimeout(() => grid.classList.remove('enter'), 900);
+    document.documentElement.classList.add('lib-open');
+    tabs.set(tab, false);
+    animateEnter();
     if (!loaded) renderSkeleton(); else render();
     refresh();
   }
   function close() {
-    if (sheet.classList.contains('open')) closeSheet();
+    if (sheetIsOpen()) closeSheet();
     panel.classList.remove('open');
+    document.documentElement.classList.remove('lib-open');
     panel.setAttribute('aria-hidden', 'true');
     setTimeout(() => { if (!panel.classList.contains('open')) panel.hidden = true; }, 300);
   }
   const isOpen = () => panel.classList.contains('open');
   $('libClose').addEventListener('click', close);
+  addTrick.addEventListener('click', () => tricksView.openNew(tab === 'landed' ? 'landed' : 'want'));
 
   filtersEl.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     filter = b.dataset.filter;
     render();
-    filtersEl.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 
-  // tap = open in the player; "…" or a long press = edit
+  // video rows: tap = open in the player; "…" or a long press = edit
   let pressTimer = 0, pressX = 0, pressY = 0, suppressClick = false;
-  grid.addEventListener('pointerdown', (e) => {
+  list.addEventListener('pointerdown', (e) => {
     suppressClick = false;
-    const c = e.target.closest('.card:not(.ghost)');
-    if (!c || e.target.closest('.card-more') || e.button > 0) return;
+    const r = e.target.closest('.vrow');
+    if (!r || e.target.closest('.row-more') || e.button > 0) return;
     pressX = e.clientX; pressY = e.clientY;
     clearTimeout(pressTimer);
-    pressTimer = setTimeout(() => { suppressClick = true; openEditor(c.dataset.id); }, LONG_PRESS_MS);
+    pressTimer = setTimeout(() => { suppressClick = true; openEditor(r.dataset.id); }, LONG_PRESS_MS);
   });
-  grid.addEventListener('pointermove', (e) => {
+  list.addEventListener('pointermove', (e) => {
     if (Math.hypot(e.clientX - pressX, e.clientY - pressY) > 8) clearTimeout(pressTimer);
   });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => grid.addEventListener(ev, () => clearTimeout(pressTimer)));
-  grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
-  grid.addEventListener('click', (e) => {
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => list.addEventListener(ev, () => clearTimeout(pressTimer)));
+  list.addEventListener('contextmenu', (e) => { if (e.target.closest('.row')) e.preventDefault(); });
+  list.addEventListener('click', (e) => {
+    const r = e.target.closest('.vrow');
+    if (!r) return;
     if (suppressClick) { suppressClick = false; return; }
-    const c = e.target.closest('.card:not(.ghost)');
-    if (!c) return;
-    if (e.target.closest('.card-more')) openEditor(c.dataset.id); else onOpen(c.dataset.id);
-  });
-  grid.addEventListener('keydown', (e) => {
-    const c = e.target.closest('.card:not(.ghost)');
-    if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(c.dataset.id); }
+    if (e.target.closest('.row-more')) openEditor(r.dataset.id); else onOpen(r.dataset.id);
   });
 
   // ---------- clip sheet ----------
@@ -193,29 +198,40 @@ export function createLibrary({ onOpen, onDeleted, currentId }) {
     const c = clips.find((x) => x.id === id);
     if (!c) return;
     editing = c;
-    sheetThumb.hidden = !c.thumb;
-    if (c.thumb) sheetThumb.src = c.thumb;
-    sheetThumb.classList.toggle('mirrored', !!c.mirrored);
+    sheetThumb.replaceChildren(thumbEl(c));
     sheetDate.textContent = `${fmtDate(c.createdAt)}・${fmtBytes(c.size)}`;
     likeBtn.setAttribute('aria-pressed', String(!!c.fav));
     nameInput.value = c.name || '';
     renderSuggest();
     swipe.reset();
     openSheet(sheet, { onClose: () => { commitName(); editing = null; render(); } });
+    kindSeg.set(db.clipKind(c), false);
   }
 
-  function commitName() {
-    clearTimeout(nameTimer);
+  // opened from the player's tag button, library closed or not
+  async function editClip(id) {
+    if (!clips.some((c) => c.id === id)) await refresh();
+    openEditor(id);
+  }
+
+  // committed on Enter / leaving the field / closing, so half-typed names never become tricks
+  async function commitName() {
     if (!editing) return;
+    const c = editing;
     const name = nameInput.value.trim().slice(0, 40);
-    if (name === (editing.name || '')) return;
-    editing.name = name;
-    save(editing.id, { name });
+    if (name === (c.name || '')) return;
+    c.name = name;
+    try {
+      const { created, removed } = await db.setClipTrick(c.id, name);
+      if (removed) tricks = tricks.filter((t) => t.id !== removed.id);
+      if (created) { tricks.unshift(created); toast(`「${name}」をコレクションに追加しました`, 'ok'); }
+    } catch (e) { toast('保存できませんでした', 'warn'); }
   }
 
   function renderSuggest() {
     const cur = nameInput.value.trim();
-    const pool = [...names(), ...BASIC_NAMES].filter((n, i, a) => a.indexOf(n) === i && n !== cur).slice(0, 8);
+    const names = [...tricks.filter((t) => t.status === 'want'), ...tricks.filter((t) => t.status !== 'want')].map((t) => t.name);
+    const pool = [...names, ...BASIC_NAMES].filter((n, i, a) => a.indexOf(n) === i && n !== cur).slice(0, 8);
     suggestEl.replaceChildren(...pool.map((n) => {
       const b = el('button', '', n);
       b.type = 'button';
@@ -224,14 +240,13 @@ export function createLibrary({ onOpen, onDeleted, currentId }) {
     }));
   }
 
-  nameInput.addEventListener('input', () => { clearTimeout(nameTimer); nameTimer = setTimeout(commitName, 600); });
-  nameInput.addEventListener('change', () => { commitName(); renderSuggest(); });
+  nameInput.addEventListener('change', async () => { await commitName(); renderSuggest(); });
   nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); nameInput.blur(); } });
-  suggestEl.addEventListener('click', (e) => {
+  suggestEl.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b || !editing) return;
     nameInput.value = b.dataset.name;
-    commitName();
+    await commitName();
     renderSuggest();
   });
 
@@ -241,13 +256,12 @@ export function createLibrary({ onOpen, onDeleted, currentId }) {
     editing.fav = fav;
     likeBtn.setAttribute('aria-pressed', String(fav));
     if (fav) heartBurst(likeBtn);
-    save(editing.id, { fav });
+    db.updateClip(editing.id, { fav }).catch(() => toast('保存できませんでした', 'warn'));
   });
 
   const swipe = swipeConfirm($('swipeDelete'), async () => {
     const c = editing;
     if (!c) return;
-    clearTimeout(nameTimer);
     try { await db.deleteClip(c.id); } catch (e) { toast('削除できませんでした', 'warn'); swipe.reset(); return; }
     clips = clips.filter((x) => x.id !== c.id);
     editing = null;
@@ -256,5 +270,5 @@ export function createLibrary({ onOpen, onDeleted, currentId }) {
 
   $('clipDone').addEventListener('click', closeSheet);
 
-  return { open, close, isOpen, refresh, render, get count() { return clips.length; } };
+  return { open, close, isOpen, refresh, render, editClip, get count() { return clips.length; } };
 }

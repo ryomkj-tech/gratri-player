@@ -40,6 +40,9 @@
         <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
       </button>
       <div class="top-right">
+        <button type="button" class="gbtn" id="editClip" hidden aria-label="この動画の技名・お手本／自分">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3.8 12.4V5.3a1.5 1.5 0 0 1 1.5-1.5h7.1a1.5 1.5 0 0 1 1.06.44l6.6 6.6a1.5 1.5 0 0 1 0 2.12l-7.1 7.1a1.5 1.5 0 0 1-2.12 0l-6.6-6.6a1.5 1.5 0 0 1-.44-1.06z"/><circle cx="8.4" cy="8.4" r="1.4"/></svg>
+        </button>
         <button type="button" class="gbtn" id="mirror" aria-pressed="false" aria-label="左右反転">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8.5 7L3 17h5.5z"/><path d="M15.5 7L21 17h-5.5z" fill="currentColor" fill-opacity=".35"/></svg>
         </button>
@@ -82,21 +85,25 @@
 
 <section class="library" id="library" hidden aria-hidden="true" aria-label="ライブラリ">
   <header class="lib-head">
-    <h2 class="lib-title">ライブラリ</h2>
-    <label class="pill pill-accent" for="file">
-      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 2v8M2 6h8"/></svg>追加
-    </label>
+    <div class="seg" id="libTabs" role="group" aria-label="表示の切り替え">
+      <span class="seg-pill" aria-hidden="true"></span>
+      <button type="button" data-value="want">コレクション</button>
+      <button type="button" data-value="landed">できる技</button>
+      <button type="button" data-value="videos">動画</button>
+    </div>
+    <label class="gbtn accent" for="file" id="libAddVideo" tabindex="0" aria-label="動画を追加"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></label>
+    <button type="button" class="gbtn accent" id="libAddTrick" hidden aria-label="技を追加"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
     <button type="button" class="gbtn" id="libClose" aria-label="ライブラリを閉じる">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>
     </button>
   </header>
-  <div class="chips lib-filters" id="libFilters" role="toolbar" aria-label="絞り込み"></div>
+  <div class="chips lib-filters" id="libFilters" role="toolbar" aria-label="絞り込み" hidden></div>
   <div class="lib-scroll">
-    <div class="lib-grid" id="libGrid"></div>
+    <ul class="lib-list" id="libList"></ul>
     <div class="lib-empty" id="libEmpty" hidden>
       <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="11" width="34" height="26" rx="5"/><path d="M21 19.5v9l7.5-4.5z" fill="currentColor"/></svg>
-      <p class="lib-empty-text" id="libEmptyText">まだ動画がありません</p>
-      <p class="lib-empty-hint" id="libEmptyHint">「＋ 追加」で取り込んだ動画は<br>ここに保存されます</p>
+      <p class="lib-empty-text" id="libEmptyText"></p>
+      <p class="lib-empty-hint" id="libEmptyHint"></p>
     </div>
     <p class="lib-foot" id="libFoot"></p>
   </div>
@@ -142,11 +149,16 @@
 <section class="sheet clip-sheet" id="clipSheet" role="dialog" aria-modal="true" aria-label="動画の編集" aria-hidden="true">
   <div class="sheet-handle"></div>
   <div class="clip-head">
-    <img class="clip-thumb" id="clipThumb" alt="" draggable="false">
+    <div class="clip-thumb" id="clipThumb"></div>
     <div class="clip-date" id="clipDate"></div>
     <button type="button" class="like" id="clipLike" aria-pressed="false" aria-label="お気に入り">
       <svg viewBox="0 0 24 24"><path d="M12 20.3s-7.4-4.5-9.2-9.1C1.5 7.9 3.5 4.6 6.9 4.6c2 0 3.6 1.1 5.1 3 1.5-1.9 3.1-3 5.1-3 3.4 0 5.4 3.3 4.1 6.6-1.8 4.6-9.2 9.1-9.2 9.1z"/></svg>
     </button>
+  </div>
+  <div class="seg seg-wide" id="clipKind" role="group" aria-label="動画の種類">
+    <span class="seg-pill" aria-hidden="true"></span>
+    <button type="button" data-value="ref">お手本</button>
+    <button type="button" data-value="own">自分</button>
   </div>
   <div class="float">
     <input id="clipName" type="text" placeholder=" " maxlength="40" autocomplete="off" autocapitalize="off" enterkeyhint="done">
@@ -161,6 +173,46 @@
     </button>
   </div>
   <button type="button" class="done-btn" id="clipDone">完了</button>
+</section>
+
+<section class="sheet trick-sheet" id="trickSheet" role="dialog" aria-modal="true" aria-label="技" aria-hidden="true">
+  <div class="sheet-handle"></div>
+  <div class="trick-head">
+    <button type="button" class="tcheck big" id="trickDone" aria-pressed="false" aria-label="できた"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12.5l3.2 3.2L17 9"/></svg></button>
+    <div class="trick-title">
+      <input class="title-input" id="trickName" type="text" maxlength="40" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="技の名前">
+      <div class="trick-status" id="trickStatus"></div>
+    </div>
+  </div>
+  <div class="float float-area">
+    <textarea id="trickMemo" placeholder=" " rows="3" maxlength="1000"></textarea>
+    <label for="trickMemo">メモ（コツ・気づいたこと）</label>
+  </div>
+  <div class="strip-head">お手本 <span id="refCount"></span></div>
+  <div class="strip" id="refStrip"></div>
+  <div class="strip-head">自分 <span id="ownCount"></span></div>
+  <div class="strip" id="ownStrip"></div>
+  <div class="swipe" id="swipeTrick">
+    <div class="swipe-fill"></div>
+    <span class="swipe-text">スワイプで技を削除</span>
+    <button type="button" class="swipe-knob" aria-label="右へスライドして技を削除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 4h4M7 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7M10.5 11v6M13.5 11v6"/></svg></button>
+  </div>
+  <p class="sheet-note">技を消しても、動画はライブラリに残ります</p>
+  <button type="button" class="done-btn" id="trickClose">完了</button>
+</section>
+
+<section class="sheet" id="newTrickSheet" role="dialog" aria-modal="true" aria-label="技を追加" aria-hidden="true">
+  <div class="sheet-handle"></div>
+  <div class="sheet-title-row">
+    <div class="sheet-title" id="newTrickTitle">コレクションに追加</div>
+    <button type="button" class="text-btn" id="newTrickClose">閉じる</button>
+  </div>
+  <div class="float">
+    <input id="newTrickName" type="text" placeholder=" " maxlength="40" autocomplete="off" autocapitalize="off" enterkeyhint="done">
+    <label for="newTrickName">技の名前</label>
+  </div>
+  <div class="chips suggest" id="newTrickSuggest" aria-label="候補"></div>
+  <button type="button" class="done-btn" id="newTrickAdd">追加</button>
 </section>
 
 <script type="module" src="js/app.js"></script>

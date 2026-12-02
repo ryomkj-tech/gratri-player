@@ -14,6 +14,7 @@ const player = $('player'), stage = $('stage'), video = $('video'), hud = $('hud
 const overview = $('overview'), ovFill = $('ovFill'), ovHead = $('ovHead'), rangeClear = $('rangeClear');
 const btnPrev = $('btnPrev'), btnNext = $('btnNext'), btnPlay = $('btnPlay'), btnIn = $('btnIn'), btnOut = $('btnOut');
 const mirrorBtn = $('mirror'), fsBtn = $('fullscreen'), fileInput = $('file'), emptyEl = $('empty');
+const editBtn = $('editClip');
 
 const hasRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 
@@ -165,6 +166,11 @@ function flushPersist() {
   db.updateClip(S.clipId, { inF: S.inF, outF: S.outF, pos: S.target, mirrored: S.mirrored }).catch(() => {});
 }
 
+function setClipId(id) {
+  S.clipId = id || null;
+  editBtn.hidden = !S.clipId;
+}
+
 function setMirror(on, persist = true) {
   S.mirrored = on;
   mirrorBtn.setAttribute('aria-pressed', String(on));
@@ -239,7 +245,8 @@ async function loadSource(url, opts = {}) {
   setReady(false);
   emptyEl.hidden = true;
   const prev = S.src;
-  S.src = url; S.clipId = opts.clipId || null; S.rangeSet = false; nat.pending = null;
+  S.src = url; S.rangeSet = false; nat.pending = null;
+  setClipId(opts.clipId);
   setMirror(!!opts.mirrored, false);
   video.src = url; video.load();
   if (prev && prev !== url && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
@@ -249,7 +256,7 @@ async function loadSource(url, opts = {}) {
   ]);
   if (tok !== S.token) return false;
   if (!ok || !isFinite(video.duration) || !video.duration) {
-    S.clipId = null;
+    setClipId(null);
     toast('この動画は読み込めませんでした', 'warn');
     emptyEl.hidden = false;
     return false;
@@ -296,13 +303,20 @@ async function openClip(id) {
   return ok;
 }
 
+// set when "追加" is pressed on a trick's page: the next picked video joins that trick
+let pendingLink = null;
+document.querySelectorAll('label[for="file"]').forEach((l) => l.addEventListener('click', () => { pendingLink = null; }));
+
 // play the picked video right away, then keep a copy in the library
 async function importFile(f) {
+  const link = pendingLink;
+  pendingLink = null;
   if (lib.isOpen()) lib.close();
   if (!(await loadSource(URL.createObjectURL(f)))) return;
   const tok = S.token;
   const rec = {
-    id: db.newId(), createdAt: Date.now(), name: '', fav: false,
+    id: db.newId(), createdAt: Date.now(), name: link ? link.name : '', fav: false,
+    kind: link ? link.kind : db.guessKind(S.w, S.h),
     fileName: f.name || '', type: f.type || '', size: f.size,
     duration: S.duration, fps: S.fps, w: S.w, h: S.h,
     inF: S.inF, outF: S.outF, pos: S.target, mirrored: S.mirrored, thumb: makeThumb(),
@@ -315,8 +329,8 @@ async function importFile(f) {
     return;
   }
   db.persistStorage();
-  if (tok === S.token) { S.clipId = rec.id; rememberLast(rec.id); schedulePersist(); }
-  toast('ライブラリに保存しました', 'ok');
+  if (tok === S.token) { setClipId(rec.id); rememberLast(rec.id); schedulePersist(); }
+  toast(rec.name ? `「${rec.name}」に保存しました` : 'ライブラリに保存しました', 'ok');
   if (lib.isOpen()) lib.refresh();
 }
 
@@ -329,6 +343,7 @@ fileInput.addEventListener('change', () => {
 // ---------- library ----------
 const lib = createLibrary({
   currentId: () => S.clipId,
+  onImportFor: (link) => { pendingLink = link; fileInput.click(); },
   onOpen: async (id) => {
     lib.close();
     if (id === S.clipId && S.ready) return;
@@ -337,7 +352,7 @@ const lib = createLibrary({
   onDeleted: async (id) => {
     if (readLast() === id) forgetLast();
     if (id !== S.clipId) return;
-    S.clipId = null; persistDirty = false;
+    setClipId(null); persistDirty = false;
     const rest = await db.listClips().catch(() => []);
     if (rest.length && await openClip(rest[0].id)) { lib.render(); return; }
     await loadSample();
@@ -345,6 +360,7 @@ const lib = createLibrary({
   },
 });
 $('openLibrary').addEventListener('click', () => { pause(); lib.open(); });
+editBtn.addEventListener('click', () => { if (S.clipId) { pause(); lib.editClip(S.clipId); } });
 
 // ---------- IN / OUT ----------
 function afterRangeChange() {

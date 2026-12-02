@@ -3,6 +3,85 @@
 const $ = (id) => document.getElementById(id);
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// ---------- building DOM ----------
+const SVG_NS = 'http://www.w3.org/2000/svg';
+export const HEART = 'M12 20.3s-7.4-4.5-9.2-9.1C1.5 7.9 3.5 4.6 6.9 4.6c2 0 3.6 1.1 5.1 3 1.5-1.9 3.1-3 5.1-3 3.4 0 5.4 3.3 4.1 6.6-1.8 4.6-9.2 9.1-9.2 9.1z';
+export const PLUS = 'M12 5v14M5 12h14';
+export const CHEVRON = 'M9.5 6l6 6-6 6';
+export const FILM = 'M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5zM10 9.5v5l4.2-2.5z';
+export const CHECK = 'M7 12.5l3.2 3.2L17 9';
+
+export function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+// stroked icon by default; filled when asked
+export function icon(path, cls, filled) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  if (cls) svg.setAttribute('class', cls);
+  const p = document.createElementNS(SVG_NS, 'path');
+  p.setAttribute('d', path);
+  if (filled) p.setAttribute('fill', 'currentColor');
+  svg.appendChild(p);
+  return svg;
+}
+
+// clip thumbnail: portrait videos fill the box, landscape ones show whole over a blurred copy
+export function thumbEl(clip, cls = '') {
+  const box = el('div', `thumb ${cls}`);
+  if (!clip || !clip.thumb) {
+    box.classList.add('thumb-none');
+    box.appendChild(icon(FILM));
+    return box;
+  }
+  const portrait = (clip.h || 0) >= (clip.w || 0);
+  box.classList.add('skeleton', portrait ? 'is-portrait' : 'is-landscape');
+  const img = (c) => {
+    const im = new Image();
+    im.alt = ''; im.decoding = 'async'; im.draggable = false; im.className = c;
+    if (clip.mirrored) im.classList.add('mirrored');
+    im.src = clip.thumb;
+    return im;
+  };
+  const main = img('thumb-main');
+  main.onload = () => box.classList.remove('skeleton');
+  if (!portrait) box.appendChild(img('thumb-fill'));
+  box.appendChild(main);
+  return box;
+}
+
+// segmented control: buttons with data-value, a pill slides under the chosen one
+export function segmented(root, onChange) {
+  const pill = root.querySelector('.seg-pill');
+  const buttons = [...root.querySelectorAll('button[data-value]')];
+  let value = null;
+  const place = () => {
+    const b = buttons.find((x) => x.dataset.value === value);
+    if (!b || !b.offsetWidth) return;
+    pill.style.width = `${b.offsetWidth}px`;
+    pill.style.transform = `translateX(${b.offsetLeft - 3}px)`;
+  };
+  const set = (v, animate = true) => {
+    value = v;
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === v)));
+    root.classList.toggle('no-anim', !animate);
+    place();
+    requestAnimationFrame(() => { place(); root.classList.remove('no-anim'); });
+  };
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-value]');
+    if (!b || b.dataset.value === value) return;
+    set(b.dataset.value);
+    onChange(value);
+  });
+  window.addEventListener('resize', place);
+  return { set, place, get value() { return value; } };
+}
+
 // ---------- toast: kind = info | ok | warn | busy; ms = 0 keeps it up until the next toast ----------
 let toastTimer = 0;
 export function toast(msg, kind = 'info', ms = 2400) {
@@ -86,6 +165,7 @@ export function openSheet(el, { onClose } = {}) {
   if (openEl && openEl !== el) closeSheet();
   const backdrop = $('backdrop');
   openEl = el; onCloseCb = onClose || null;
+  document.documentElement.classList.add('sheet-open');
   backdrop.hidden = false;
   el.setAttribute('aria-hidden', 'false');
   requestAnimationFrame(() => { backdrop.classList.add('show'); el.classList.add('open'); });
@@ -94,6 +174,7 @@ export function closeSheet() {
   if (!openEl) return;
   const el = openEl, cb = onCloseCb, backdrop = $('backdrop');
   openEl = null; onCloseCb = null;
+  document.documentElement.classList.remove('sheet-open');
   if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
   backdrop.classList.remove('show');
   el.classList.remove('open');
@@ -127,6 +208,10 @@ export function fmtDate(ms) {
   const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   const md = `${d.getMonth() + 1}月${d.getDate()}日`;
   return `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}年` : ''}${md} ${hm}`;
+}
+export function fmtDay(ms) {
+  const d = new Date(ms), now = new Date();
+  return `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}年` : ''}${d.getMonth() + 1}月${d.getDate()}日`;
 }
 export function fmtBytes(n) {
   if (!n) return '0 MB';
