@@ -2,7 +2,7 @@
 // The page, scripts and styles are fetched network-first (falling back to the cache after 3 s or when offline),
 // so updates show up on the next launch; icons and the sample clip are served from the cache.
 // Bump VERSION when icons or media change.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `gratri-${VERSION}`;
 const ASSETS = [
   './',

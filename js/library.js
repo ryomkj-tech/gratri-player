@@ -15,7 +15,7 @@ const FILTERS = [['all', 'すべて'], ['ref', 'お手本'], ['own', '自分'], 
 const EMPTY = {
   want: ['練習したい技はまだありません', '動画に「トリック名」を付けるか、＋ で技を追加すると\nここに並びます'],
   landed: ['できる技はまだありません', 'コレクションの〇にチェックを付けるか、\n＋ で技の名前を追加できます'],
-  videos: ['まだ動画がありません', '＋ で取り込んだ動画は、ここに保存されます'],
+  videos: ['まだ動画がありません', '＋ で取り込んだ動画は、ここに保存されます\n（何本かまとめて選べます）'],
 };
 
 export function createLibrary({ onOpen, onDeleted, currentId, onImportFor }) {

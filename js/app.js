@@ -307,13 +307,8 @@ async function openClip(id) {
 let pendingLink = null;
 document.querySelectorAll('label[for="file"]').forEach((l) => l.addEventListener('click', () => { pendingLink = null; }));
 
-// play the picked video right away, then keep a copy in the library
-async function importFile(f) {
-  const link = pendingLink;
-  pendingLink = null;
-  if (lib.isOpen()) lib.close();
-  if (!(await loadSource(URL.createObjectURL(f)))) return;
-  const tok = S.token;
+// keep a copy of the video now in the player; returns the new id, null on failure, 'quota' when out of space
+async function saveImported(f, link, tok, single) {
   const rec = {
     id: db.newId(), createdAt: Date.now(), name: link ? link.name : '', fav: false,
     kind: link ? link.kind : db.guessKind(S.w, S.h),
@@ -321,23 +316,52 @@ async function importFile(f) {
     duration: S.duration, fps: S.fps, w: S.w, h: S.h,
     inF: S.inF, outF: S.outF, pos: S.target, mirrored: S.mirrored, thumb: makeThumb(),
   };
-  if (f.size > BIG_FILE) toast('ライブラリに保存中…', 'busy', 0);
+  if (single && f.size > BIG_FILE) toast('ライブラリに保存中…', 'busy', 0);
   try {
     await db.addClip(rec, f);
   } catch (e) {
-    toast(e && e.name === 'QuotaExceededError' ? '空き容量が足りないため保存できませんでした' : 'ライブラリに保存できませんでした', 'warn', 3200);
-    return;
+    const quota = e && e.name === 'QuotaExceededError';
+    toast(quota ? '空き容量が足りないため保存できませんでした' : 'ライブラリに保存できませんでした', 'warn', 3200);
+    return quota ? 'quota' : null;
   }
   db.persistStorage();
   if (tok === S.token) { setClipId(rec.id); rememberLast(rec.id); schedulePersist(); }
-  toast(rec.name ? `「${rec.name}」に保存しました` : 'ライブラリに保存しました', 'ok');
-  if (lib.isOpen()) lib.refresh();
+  if (single) toast(rec.name ? `「${rec.name}」に保存しました` : 'ライブラリに保存しました', 'ok');
+  return rec.id;
+}
+
+// play each picked video (that reads its frame rate and thumbnail), keep a copy in the library;
+// with several videos picked, the last one stays on screen
+async function importFiles(files) {
+  const link = pendingLink;
+  pendingLink = null;
+  if (lib.isOpen()) lib.close();
+  const many = files.length > 1;
+  let saved = 0, failed = 0, lastSaved = null;
+  for (let k = 0; k < files.length; k++) {
+    if (many) toast(`取り込み中… ${k + 1} / ${files.length}`, 'busy', 0);
+    const loading = loadSource(URL.createObjectURL(files[k]));
+    const tok = S.token;
+    const ok = await loading;
+    if (S.token !== tok) { // another video was opened meanwhile: stop here
+      if (many) toast(`取り込みを止めました（${saved}本保存済み）`, 'warn', 3200);
+      return;
+    }
+    if (!ok) { failed++; continue; }
+    const id = await saveImported(files[k], link, tok, !many);
+    if (id === 'quota') return;
+    if (id) { saved++; lastSaved = id; } else failed++;
+  }
+  if (!many) return;
+  if (failed && lastSaved && S.clipId !== lastSaved) await openClip(lastSaved);
+  const where = link ? `「${link.name}」に` : 'ライブラリに';
+  toast(failed ? `${saved}本を保存しました（${failed}本は読み込めませんでした）` : `${where}${saved}本保存しました`, saved ? 'ok' : 'warn', 3200);
 }
 
 fileInput.addEventListener('change', () => {
-  const f = fileInput.files && fileInput.files[0];
+  const files = fileInput.files ? [...fileInput.files] : [];
   fileInput.value = '';
-  if (f) importFile(f);
+  if (files.length) importFiles(files);
 });
 
 // ---------- library ----------

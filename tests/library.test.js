@@ -300,6 +300,21 @@ const expect = (ok, label, detail) => {
   expect(await page.locator('#libEmptyText').textContent() === 'まだ動画がありません', 'video list shows the empty state');
   expect(await page.locator('#editClip').isHidden(), 'tag button hides again');
 
+  // ---- pick several videos at once ----
+  await page.locator('#libClose').click(); await sleep(400);
+  const batch = [VIDEO, SCREEN || VIDEO, VIDEO];
+  await page.setInputFiles('#file', batch);
+  const sawProgress = await page.waitForFunction(() => document.getElementById('toastText').textContent === '取り込み中… 2 / 3',
+    null, { timeout: 15000, polling: 50 }).then(() => true).catch(() => false);
+  expect(sawProgress, 'progress is shown while several videos are imported');
+  const batchDone = await page.waitForFunction(() => document.getElementById('toastText').textContent === 'ライブラリに3本保存しました',
+    null, { timeout: 30000 }).then(() => true).catch(() => false);
+  expect(batchDone, 'picking three videos saves all three', await toastText());
+  list = await clips();
+  s = await st();
+  expect(list.length === 3 && s.clipId === list[0].id, 'all three are in the library and the last one is on screen', `${list.length} clips`);
+  if (SCREEN) expect(list.map((c) => c.kind).join(',') === 'own,ref,own', 'each one gets its own お手本/自分 guess', list.map((c) => c.kind).join(','));
+
   expect(errors.length === 0, 'no script errors', errors.join(' | '));
   await browser.close();
   if (failures.length) { console.log(`\n${failures.length} check(s) failed`); process.exit(1); }
